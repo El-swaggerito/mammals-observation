@@ -2,31 +2,81 @@
 /**
  * SPECIES DETAIL PAGE
  * 
- * This page displays detailed information about a single species
- * and a list of all related field observations.
+ * This page displays comprehensive information about a single mammal species,
+ * including its taxonomy, conservation status, physical characteristics, habitat,
+ * and a complete history of all recorded field observations for that species.
+ * 
+ * Key features demonstrated:
+ * - URL parameter handling to identify which species to display
+ * - Database queries with prepared statements for security
+ * - SQL SELECT with WHERE clause for specific record retrieval
+ * - Related data fetching (observations linked to the species)
+ * - Conditional display logic for missing or null data
+ * - Responsive two-column layout for species information
+ * - Data table for displaying observation history
+ * 
+ * The page expects a 'key' parameter in the URL (e.g., species.php?key=red-deer)
+ * which corresponds to the gbif_species_key in the database. If no key is provided
+ * or the species doesn't exist, an appropriate error message is displayed.
  */
 
+// Load database connection utility for database operations
 require_once 'includes/db.php';
 
-// Connect to database using PDO
+// Load authentication utilities for dynamic navigation (Login/Logout links)
+require_once 'includes/auth.php';
+
+// Establish database connection using PDO
 $pdo = connectDB();
 
-// Get the species unique key from the URL (e.g., species.php?key=2435035)
+// =============================================================================
+// URL PARAMETER HANDLING
+// =============================================================================
+
+// Retrieve the species key from the URL query string
+// The 'key' parameter identifies which species to display (e.g., ?key=red-deer)
+// If no key is provided, default to empty string
 $key = isset($_GET['key']) ? $_GET['key'] : '';
-$selected_species = null;
-$observations = [];
+
+// Initialize variables to hold the species data and its observations
+$selected_species = null;  // Will hold the species record from the database
+$observations = [];        // Will hold all observations for this species
+
+// =============================================================================
+// DATABASE QUERIES (Only if a key was provided)
+// =============================================================================
 
 if ($key !== '') {
-    // 1. Fetch main species details using the unique GBIF key
-    // We use a prepared statement to prevent SQL injection
+    
+    // -------------------------------------------------------------------------
+    // QUERY 1: Fetch species details using the unique GBIF key
+    // -------------------------------------------------------------------------
+    
+    // Prepare a SELECT statement with a placeholder for the key
+    // Using prepared statements prevents SQL injection attacks
     $stmt = $pdo->prepare("SELECT * FROM species WHERE gbif_species_key = ?");
+    
+    // Execute the prepared statement with the actual key value
     $stmt->execute([$key]);
+    
+    // Fetch the result as an associative array (column names become keys)
     $selected_species = $stmt->fetch(PDO::FETCH_ASSOC);
-
-    // 2. If the species exists, fetch all its associated observation records
+    
+    // -------------------------------------------------------------------------
+    // QUERY 2: Fetch all observations for this species (if species exists)
+    // -------------------------------------------------------------------------
+    
+    // Only fetch observations if the species was found in the database
     if ($selected_species) {
+        
+        // Prepare a SELECT to get all observations for this species
+        // ORDER BY observation_date DESC sorts with most recent first
         $stmt = $pdo->prepare("SELECT * FROM observations WHERE gbif_species_key = ? ORDER BY observation_date DESC");
+        
+        // Execute with the species key
         $stmt->execute([$key]);
+        
+        // Fetch all results as an array of associative arrays
         $observations = $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 }
@@ -122,6 +172,13 @@ if ($key !== '') {
             <div class="nav-links">
                 <a class="nav-link" href="index.php">Species Index</a>
                 <a class="nav-link" href="map.php">Map View</a>
+                <?php if (is_logged_in()): ?>
+                    <a class="nav-link" href="add-observation.php">Add Observation</a>
+                    <a class="nav-link" href="logout.php">Logout (<?php echo htmlspecialchars(current_username()); ?>)</a>
+                <?php else: ?>
+                    <a class="nav-link" href="login.php">Login</a>
+                    <a class="nav-link" href="register.php">Register</a>
+                <?php endif; ?>
             </div>
         </nav>
     </header>

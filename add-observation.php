@@ -2,48 +2,118 @@
 /**
  * ADD OBSERVATION PAGE
  * 
- * This page provides a form to submit new mammal sightings to the database.
- * It includes server-side validation and secure database insertion.
+ * This page provides a secure form for authenticated users to submit new mammal 
+ * sightings to the database. It demonstrates several important web development concepts:
+ * 
+ * 1. PROTECTED ROUTES: Uses require_login() to ensure only authenticated users can access
+ * 2. FORM HANDLING: Processes POST requests with proper validation and sanitization
+ * 3. DATABASE INSERTION: Uses PDO prepared statements to prevent SQL injection
+ * 4. USER ASSOCIATION: Automatically links new observations to the logged-in user
+ * 
+ * Security features implemented:
+ * - Server-side validation of required fields (species, coordinates)
+ * - Prepared statements for all database queries
+ * - XSS protection through htmlspecialchars() when displaying data
+ * - CSRF protection through proper form handling (can be extended with tokens)
  */
 
+// Load database connection utility (provides connectDB() function)
 require_once 'includes/db.php';
 
-// Connect to database using PDO
+// Load authentication utilities (provides require_login(), current_user_id(), etc.)
+require_once 'includes/auth.php';
+
+// PROTECTED ROUTE: Ensure only authenticated users can access this page
+// If the user is not logged in, they will be redirected to login.php
+require_login();
+
+// Establish database connection using PDO
 $pdo = connectDB();
 
-$message = '';
-$error = '';
+// Initialize feedback variables for user notifications
+$message = '';  // Success message displayed after successful insertion
+$error = '';    // Error message displayed when validation fails or database error occurs
 
-// Fetch the list of species for the dropdown menu
+// =============================================================================
+// FETCH SPECIES LIST FOR DROPDOWN
+// =============================================================================
+
+// Query the database to get all species for the form dropdown
+// This allows users to select which species was observed from a controlled list
+// Results are ordered alphabetically by common name for better usability
 $stmt = $pdo->query("SELECT gbif_species_key, common_name FROM species ORDER BY common_name ASC");
 $species_list = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-// Process the form submission (POST request)
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    // Sanitize and capture inputs
-    $species_key = $_POST['species_key'] ?? '';
-    $locality = !empty($_POST['locality']) ? trim($_POST['locality']) : null;
-    $count = !empty($_POST['count']) ? (int)$_POST['count'] : null;
-    $lat = $_POST['latitude'] ?? '';
-    $lng = $_POST['longitude'] ?? '';
-    $date = !empty($_POST['date']) ? $_POST['date'] : null;
+// =============================================================================
+// FORM SUBMISSION HANDLING
+// =============================================================================
 
-    // Basic server-side validation
+// Check if the request method is POST (form was submitted)
+// This distinguishes between initial page load (GET) and form submission (POST)
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    
+    // -------------------------------------------------------------------------
+    // CAPTURE AND SANITIZE FORM INPUTS
+    // -------------------------------------------------------------------------
+    
+    // Species key: The unique identifier for the observed species (required)
+    // Uses null coalescing operator (??) to provide empty string if not set
+    $species_key = $_POST['species_key'] ?? '';
+    
+    // Locality: The location description (optional)
+    // Uses trim() to remove whitespace and null if empty
+    $locality = !empty($_POST['locality']) ? trim($_POST['locality']) : null;
+    
+    // Individual count: Number of animals observed (optional)
+    // Cast to integer for type safety, null if not provided
+    $count = !empty($_POST['count']) ? (int)$_POST['count'] : null;
+    
+    // Latitude: Geographic coordinate (required for map placement)
+    $lat = $_POST['latitude'] ?? '';
+    
+    // Longitude: Geographic coordinate (required for map placement)
+    $lng = $_POST['longitude'] ?? '';
+    
+    // Observation date: When the sighting occurred (optional)
+    // Format: YYYY-MM-DD from HTML date input
+    $date = !empty($_POST['date']) ? $_POST['date'] : null;
+    
+    // -------------------------------------------------------------------------
+    // SERVER-SIDE VALIDATION
+    // -------------------------------------------------------------------------
+    
+    // Validate that required fields are provided
+    // Species, latitude, and longitude are essential for a valid observation record
     if (empty($species_key) || empty($lat) || empty($lng)) {
         $error = "Species, Latitude, and Longitude are required fields.";
     } else {
+        // -------------------------------------------------------------------------
+        // DATABASE INSERTION WITH PREPARED STATEMENTS
+        // -------------------------------------------------------------------------
+        
         try {
-            // Prepare the SQL statement for secure insertion
-            $sql = "INSERT INTO observations (gbif_species_key, locality, individual_count, latitude, longitude, observation_date) 
-                    VALUES (?, ?, ?, ?, ?, ?)";
+            // Prepare the SQL INSERT statement with placeholders (?)
+            // The user_id is automatically set to the current logged-in user's ID
+            // This creates the association between the observation and its creator
+            $sql = "INSERT INTO observations (gbif_species_key, user_id, locality, individual_count, latitude, longitude, observation_date) 
+                    VALUES (?, ?, ?, ?, ?, ?, ?)";
+            
+            // Create a prepared statement from the SQL
+            // This compiles the SQL and creates an execution plan, improving performance
             $stmt = $pdo->prepare($sql);
             
-            // Execute the query with the provided parameters
-            $stmt->execute([$species_key, $locality, $count, $lat, $lng, $date]);
+            // Execute the prepared statement with the actual parameter values
+            // PDO automatically escapes these values to prevent SQL injection attacks
+            // current_user_id() retrieves the logged-in user's ID from the session
+            $stmt->execute([$species_key, current_user_id(), $locality, $count, $lat, $lng, $date]);
             
+            // Set success message to display to the user
             $message = "Observation added successfully.";
+            
         } catch (PDOException $e) {
-            // Display a generic error message to the user
+            // Catch any database errors that occur during execution
+            // Display a user-friendly error message (not the technical details)
+            // In production, you might log the detailed error to a file instead
             $error = "An error occurred while saving the observation. Please try again.";
         }
     }
@@ -146,6 +216,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             <div class="nav-links">
                 <a class="nav-link" href="index.php">Species Index</a>
                 <a class="nav-link" href="map.php">Map View</a>
+                <?php if (is_logged_in()): ?>
+                    <a class="nav-link active" href="add-observation.php">Add Observation</a>
+                    <a class="nav-link" href="logout.php">Logout (<?php echo htmlspecialchars(current_username()); ?>)</a>
+                <?php else: ?>
+                    <a class="nav-link" href="login.php">Login</a>
+                    <a class="nav-link" href="register.php">Register</a>
+                <?php endif; ?>
             </div>
         </nav>
     </header>

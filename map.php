@@ -2,23 +2,54 @@
 /**
  * OBSERVATION MAP PAGE
  * 
- * This page displays all recorded observations on an interactive map.
- * It uses Leaflet.js and OpenStreetMap tiles.
+ * This page displays all recorded mammal observations on an interactive map using
+ * Leaflet.js - an open-source JavaScript library for mobile-friendly interactive maps.
+ * 
+ * Key features demonstrated:
+ * - Interactive map with pan and zoom capabilities
+ * - Custom markers for each observation location
+ * - Popup information windows showing observation details
+ * - Integration with OpenStreetMap for free, open map tiles
+ * - SQL JOIN query to combine observation data with species names
+ * 
+ * The map is centered on Scotland and shows all observations that have valid
+ * latitude and longitude coordinates. Each marker can be clicked to reveal
+ * details about the sighting including species name, location, date, and count.
  */
 
+// Load database connection utility (provides connectDB() function for database access)
 require_once 'includes/db.php';
 
-// Connect to database using PDO
+// Load authentication utilities (provides is_logged_in() for dynamic navigation)
+// Even though this page is publicly viewable, we need auth functions for the nav menu
+require_once 'includes/auth.php';
+
+// Establish database connection using PDO
 $pdo = connectDB();
 
-// Fetch all observations with a JOIN to get the species common name from the species table
-// This query only retrieves observations that have valid coordinates
+// =============================================================================
+// FETCH OBSERVATIONS WITH SPECIES NAMES (SQL JOIN QUERY)
+// =============================================================================
+
+// Query to retrieve all observations that have valid geographic coordinates
+// Uses a SQL JOIN to combine data from the observations and species tables
+// This allows us to display the species common name along with the observation data
 $stmt = $pdo->query("
-    SELECT s.common_name, o.locality, o.latitude, o.longitude, o.observation_date, o.individual_count 
+    SELECT 
+        s.common_name,      -- Species name from the species table
+        o.locality,         -- Location description from observations
+        o.latitude,         -- Geographic coordinate (required for map marker)
+        o.longitude,        -- Geographic coordinate (required for map marker)
+        o.observation_date, -- When the sighting occurred
+        o.individual_count  -- How many animals were seen
     FROM observations o 
+    -- JOIN with species table to get species names using the foreign key relationship
     JOIN species s ON o.gbif_species_key = s.gbif_species_key 
+    -- Only include observations that have valid coordinates (essential for map display)
     WHERE o.latitude IS NOT NULL AND o.longitude IS NOT NULL
 ");
+
+// Fetch all results as an associative array for use in the JavaScript map code
 $observations = $stmt->fetchAll(PDO::FETCH_ASSOC);
 ?>
 <!DOCTYPE html>
@@ -84,6 +115,13 @@ $observations = $stmt->fetchAll(PDO::FETCH_ASSOC);
             <div class="nav-links">
                 <a class="nav-link" href="index.php">Species Index</a>
                 <a class="nav-link active" href="map.php">Map View</a>
+                <?php if (is_logged_in()): ?>
+                    <a class="nav-link" href="add-observation.php">Add Observation</a>
+                    <a class="nav-link" href="logout.php">Logout (<?php echo htmlspecialchars(current_username()); ?>)</a>
+                <?php else: ?>
+                    <a class="nav-link" href="login.php">Login</a>
+                    <a class="nav-link" href="register.php">Register</a>
+                <?php endif; ?>
             </div>
         </nav>
     </header>

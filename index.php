@@ -2,49 +2,110 @@
 /**
  * SPECIES INDEX PAGE
  * 
- * This page displays a list of all mammal species from the database.
- * It includes search, filtering by conservation status, and sorting options.
+ * This is the main landing page of the application that displays a catalog
+ * of all mammal species in the Scottish Mammals database. The page provides
+ * interactive filtering, searching, and sorting capabilities to help users
+ * find specific species or explore the collection.
+ * 
+ * Key features demonstrated:
+ * - Dynamic SQL query building based on user input
+ * - Search functionality with partial matching (LIKE queries)
+ * - Conservation status filtering
+ * - Sortable results (alphabetical, by conservation status)
+ * - Card-based responsive grid layout
  */
 
+// Load database connection utility (provides connectDB() function)
 require_once 'includes/db.php';
 
-// Connect to database using PDO
+// Load authentication utilities (provides is_logged_in(), current_username(), etc.)
+// This is needed to show the correct navigation options (Login vs Logout)
+require_once 'includes/auth.php';
+
+// Establish database connection using the configuration from config.php
+// Returns a PDO instance that will be used for all database operations
 $pdo = connectDB();
 
-// Capture filter and search inputs from the URL (GET requests)
+// =============================================================================
+// FILTER & SEARCH PARAMETER COLLECTION
+// =============================================================================
+
+// Retrieve and sanitize user input from the URL query string (GET parameters)
+// These values come from the filter form submission and control what data is displayed
+
+// Search query: text entered in the search box (searches common_name and species_name)
 $search_query = isset($_GET['q']) ? trim($_GET['q']) : '';
+
+// Conservation status filter: dropdown selection (e.g., 'Endangered', 'Least Concern')
 $status_filter = isset($_GET['status']) ? $_GET['status'] : 'All Statuses';
+
+// Sort order: dropdown selection (e.g., 'Common Name (A-Z)', 'Taxonomic Order')
 $sort_option = isset($_GET['sort']) ? $_GET['sort'] : 'Taxonomic Order';
 
-// Build the SQL query dynamically based on user input
+// =============================================================================
+// DYNAMIC SQL QUERY BUILDING
+// =============================================================================
+
+// Build the base SQL query that will be modified based on filter selections
+// "WHERE 1=1" is a common technique that allows us to append "AND" conditions easily
+// without having to check if it's the first condition
 $sql = "SELECT * FROM species WHERE 1=1";
+
+// Array to hold parameter values for prepared statement binding
+// Using prepared statements prevents SQL injection attacks
 $params = [];
 
-// Apply search filter if a query is entered
+// ---------------------------------------------------------------------------
+// SEARCH FILTER: Common name or scientific name contains search text
+// ---------------------------------------------------------------------------
 if ($search_query !== '') {
+    // Use LIKE with wildcards (%) to match partial text in either common or scientific name
+    // The OR operator allows matching in either field
     $sql .= " AND (common_name LIKE ? OR species_name LIKE ?)";
-    $params[] = "%$search_query%"; // Use wildcards for partial matches
+    
+    // Add the search query with wildcards to the parameters array
+    // Using wildcards allows "red" to match "Red Deer", "Red Fox", etc.
+    $params[] = "%$search_query%";
     $params[] = "%$search_query%";
 }
 
-// Apply conservation status filter if selected
+// ---------------------------------------------------------------------------
+// CONSERVATION STATUS FILTER: Exact match on IUCN status
+// ---------------------------------------------------------------------------
 if ($status_filter !== 'All Statuses') {
+    // Exact match on the conservation status category
+    // This allows users to see only species that are Endangered, Vulnerable, etc.
     $sql .= " AND iucn_red_list_category = ?";
     $params[] = $status_filter;
 }
 
-// Apply sorting logic
+// ---------------------------------------------------------------------------
+// SORTING: Order results alphabetically by common name
+// ---------------------------------------------------------------------------
 if ($sort_option === 'Common Name (A-Z)') {
+    // Sort alphabetically in ascending order (A to Z)
     $sql .= " ORDER BY common_name ASC";
 } else {
-    // Default sorting (Taxonomic or Common Name)
+    // Default sorting: alphabetical by common name
+    // This provides consistent ordering when no sort preference is selected
     $sql .= " ORDER BY common_name ASC";
 }
 
-// Prepare and execute the query using PDO prepared statements for security
+// =============================================================================
+// QUERY EXECUTION AND RESULT FETCHING
+// =============================================================================
+
+// Prepare the SQL statement using PDO's prepare method
+// This creates a compiled version of the query that can be executed with parameters
 $stmt = $pdo->prepare($sql);
+
+// Execute the prepared statement with the collected parameters
+// PDO automatically escapes and sanitizes the parameters to prevent SQL injection
 $stmt->execute($params);
-$species = $stmt->fetchAll(PDO::FETCH_ASSOC); // Fetch all results as an associative array
+
+// Fetch all results as an associative array where column names are the keys
+// This makes it easy to access data like $species[0]['common_name'] in the template
+$species = $stmt->fetchAll(PDO::FETCH_ASSOC);
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -71,6 +132,13 @@ $species = $stmt->fetchAll(PDO::FETCH_ASSOC); // Fetch all results as an associa
             <div class="nav-links">
                 <a class="nav-link active" href="index.php">Species Index</a>
                 <a class="nav-link" href="map.php">Map View</a>
+                <?php if (is_logged_in()): ?>
+                    <a class="nav-link" href="add-observation.php">Add Observation</a>
+                    <a class="nav-link" href="logout.php">Logout (<?php echo htmlspecialchars(current_username()); ?>)</a>
+                <?php else: ?>
+                    <a class="nav-link" href="login.php">Login</a>
+                    <a class="nav-link" href="register.php">Register</a>
+                <?php endif; ?>
             </div>
         </nav>
     </header>
